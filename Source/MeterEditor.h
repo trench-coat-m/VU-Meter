@@ -4,8 +4,6 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
-#include <array>
-#include <atomic>
 
 using MeterReadings = std::array<std::atomic<float>, 2>;
 
@@ -21,4 +19,6 @@ private:
 
     const MeterReadings& readings;
     std::array<juce::Label, 2> values;
+    std::array<float, 2> displayedLevels {};
+    juce::Image background;
 };
