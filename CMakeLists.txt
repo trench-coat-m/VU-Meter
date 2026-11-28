@@ -11,9 +11,17 @@ juce_add_plugin(VUMeter
     VST3_CATEGORIES Fx Analyzer
     PRODUCT_NAME "VU Meter")
 
-target_sources(VUMeter PRIVATE Source/PluginProcessor.cpp)
+target_sources(VUMeter PRIVATE Source/PluginProcessor.cpp Source/MeterEditor.cpp)
 target_compile_features(VUMeter PRIVATE cxx_std_17)
 target_compile_definitions(VUMeter PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(VUMeter PRIVATE juce::juce_audio_processors
     PUBLIC juce::juce_recommended_config_flags)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(VuDetectorTests Tests/VuDetectorTests.cpp)
+    target_include_directories(VuDetectorTests PRIVATE Source)
+    target_compile_features(VuDetectorTests PRIVATE cxx_std_17)
+    add_test(NAME VuDetector COMMAND VuDetectorTests)
+endif()

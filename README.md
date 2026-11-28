@@ -1,6 +1,8 @@
 # VU Meter
 
-Windows x64 向けの VST3 エフェクトです。現在の開発版はモノラルまたはステレオの入力をそのまま出力します。VU 表示とキャリブレーションは今後実装します。
+Windows x64 向けの VST3 エフェクトです。入力をそのまま出力しながら、左右のレベルを 0.1 VU 単位で表示します。モノラル入力では左欄に測定値、右欄に「—」を表示します。
+
+0 VU の基準はピーク −18 dBFS の定常サイン波です。全波整流した信号に 2 次ローパスフィルターを適用し、基準音を入れてから約 300 ms で定常振れ幅の 99% に達するようにしています。指示値が −80 VU を下回ると「−∞」を表示します。
 
 ## ビルド
 
@@ -13,6 +15,17 @@ cmake --build build --config Release --target VUMeter_VST3
 ```
 
 生成物は `build/VUMeter_artefacts/Release/VST3/VU Meter.vst3` です。インストール時はこのフォルダ全体をコピーしてください。
+
+## 動作確認
+
+検出器の校正と時間応答は次のコマンドでテストできます。
+
+```powershell
+cmake --build build --config Release --target VuDetectorTests
+ctest --test-dir build -C Release --output-on-failure
+```
+
+FL Studio では、終了後に `C:\Program Files\Common Files\VST3\VU Meter.vst3` をビルドしたフォルダで更新してから起動します。Vital の 440 Hz サイン波を使い、VU Meter の直前のピークメーターで各チャンネルが −18 dBFS になるよう調整すると、持続音の表示は約 0.0 VU になります。入力を 6 dB 下げると約 −6.0 VU になります。
 
 ## ライセンス
 

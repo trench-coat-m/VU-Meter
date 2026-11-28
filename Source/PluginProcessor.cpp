@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "MeterEditor.h"
+#include "VuDetector.h"
 
 class VUMeterProcessor final : public juce::AudioProcessor
 {
@@ -16,12 +18,24 @@ public:
             && (input == juce::AudioChannelSet::mono() || input == juce::AudioChannelSet::stereo());
     }
 
-    void prepareToPlay(double, int) override {}
+    void prepareToPlay(double sampleRate, int) override
+    {
+        for (auto& detector : detectors)
+            detector.prepare(sampleRate);
+        readings[0].store(0.0f, std::memory_order_relaxed);
+        readings[1].store(getTotalNumInputChannels() == 1 ? -1.0f : 0.0f,
+                          std::memory_order_relaxed);
+    }
     void releaseResources() override {}
     using AudioProcessor::processBlock;
-    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override
+    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
-        // Input and output share the buffer. Preserve every sample.
+        juce::ScopedNoDenormals noDenormals;
+        for (int ch = 0; ch < getTotalNumInputChannels(); ++ch)
+        {
+            const auto level = detectors[ch].process(buffer.getReadPointer(ch), buffer.getNumSamples());
+            readings[ch].store(level, std::memory_order_relaxed);
+        }
     }
 
     const juce::String getName() const override { return JucePlugin_Name; }
@@ -29,8 +43,8 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    bool hasEditor() const override { return false; }
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+    bool hasEditor() const override { return true; }
+    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -39,6 +53,10 @@ public:
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock&) override {}
     void setStateInformation(const void*, int) override {}
+
+private:
+    std::array<VuDetector, 2> detectors;
+    MeterReadings readings {{ 0.0f, 0.0f }};
 };
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
