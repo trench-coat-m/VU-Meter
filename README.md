@@ -43,7 +43,9 @@ Windows x64、VST3 対応の 64 ビット DAW、Microsoft Visual C++ v14 再頒�
 
 ### ソースの取得・ビルド・テスト
 
-Visual Studio 2026 の C++ デスクトップ開発ツール、Windows SDK、CMake を使用します。Developer PowerShell で次を実行してください。特定の配布版をビルドする場合は、そのリリースのタグをチェックアウトしてからサブモジュールを取得します。
+Visual Studio 2026 の C++ デスクトップ開発ツール、Windows SDK、CMake を使用します。配布版をビルドするには、GitHub Releases の **Assets** から `VU-Meter-<バージョン>-Source.zip` をダウンロードしてください。この ZIP には同じ版の JUCE が含まれます。展開した `VU-Meter-<バージョン>` フォルダーを Developer PowerShell で開き、下の `cmake -S` から実行してください。
+
+Git から取得する場合は次の手順です。特定の配布版をビルドする場合は、そのリリースのタグをチェックアウトしてからサブモジュールを取得します。
 
 ```powershell
 git clone https://github.com/trench-coat-m/VU-Meter.git
@@ -69,3 +71,5 @@ EXE は `build/installer/` に生成されます。ファイル名のバージ�
 ## ライセンス
 
 VU Meter のソースコードは AGPL-3.0-only で公開しています。[ライセンス本文](LICENSE) · [使用している JUCE のライセンス情報](https://github.com/juce-framework/JUCE/blob/654bdbc7a9db0dae90849b44abe91f339e9f0768/LICENSE.md)
+
+インストーラーは、第三者の著作権表示とライセンス文書を `C:\Program Files\trench-coat-m\VU Meter` に配置します。[第三者ソフトウェアの一覧・著作権表示](installer/THIRD-PARTY-NOTICES.txt)

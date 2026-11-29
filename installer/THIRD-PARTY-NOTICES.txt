@@ -1,0 +1,46 @@
+VU Meter - Third-party notices
+
+VU Meter uses the AGPLv3 option of the JUCE framework. See LICENSE.txt
+and JUCE-LICENSE.md. The corresponding source archive is published with
+the installer at https://github.com/trench-coat-m/VU-Meter/releases.
+The JUCE revision used here is 654bdbc7a9db0dae90849b44abe91f339e9f0768.
+
+The licenses directory contains upstream notices for these components:
+
+  zlib, HarfBuzz, SheenBidi, LunaSVG, PlutoVG, FreeType, libpng,
+  the Independent JPEG Group software, libwebp, the Steinberg VST 3 SDK,
+  and Unicode data. JUCE.spdx.json is the inventory for the JUCE tree.
+
+SheenBidi is copyright (C) 2014-2025 Muhammad Tayyab Akram. JUCE's
+changes to its include paths are described in SheenBidi-JUCE-changes.txt.
+
+Portions of this software are copyright (C) 1996-2020 The FreeType
+Project (www.freetype.org). All rights reserved.
+
+This software is based in part on the work of the Independent JPEG Group.
+
+PreSonus Plug-In Extensions
+Written and placed in the PUBLIC DOMAIN by PreSonus Software Ltd.
+The PreSonus Plug-In Extensions are host-specific extensions of existing
+proprietary technologies, provided to the community on an AS IS basis.
+They are not part of any official 3rd party SDK and PreSonus is not
+affiliated with the owner of the underlying technology in any way.
+
+stb image, image write, and truetype (bundled with PlutoVG)
+
+Copyright (c) 2017 Sean Barrett
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
