@@ -6,14 +6,14 @@ namespace
 {
 constexpr int channelWidth = 342;
 constexpr int dialHeight = 166;
-constexpr float scaleRadius = 116.0f;
+constexpr float scaleRadius = 250.0f;
 constexpr float maxDeflection = 1.412537545f; // 10^(3/20) at the +3 VU stop.
 const juce::Colour ink(0xff2b302c), red(0xffa43a26);
 
 float dialAngle(float deflection)
 {
     const auto fraction = juce::jlimit(0.0f, maxDeflection, deflection) / maxDeflection;
-    return juce::degreesToRadians(juce::jmap(fraction, -62.0f, 62.0f));
+    return juce::degreesToRadians(juce::jmap(fraction, -29.0f, 29.0f));
 }
 
 juce::Rectangle<int> dialBounds(int channel)
@@ -23,16 +23,24 @@ juce::Rectangle<int> dialBounds(int channel)
 
 juce::Point<float> pivotFor(juce::Rectangle<int> bounds)
 {
-    return { static_cast<float>(bounds.getCentreX()), static_cast<float>(bounds.getBottom() - 12) };
+    // Position the crown relative to the window; the hidden pivot is one radius below it.
+    const auto crown = bounds.toFloat().getCentre().translated(0.0f, -22.0f);
+    return crown.translated(0.0f, scaleRadius);
 }
 
 void drawDialFace(juce::Graphics& g, juce::Rectangle<int> bounds)
 {
     const auto face = bounds.toFloat();
     const auto pivot = pivotFor(bounds);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffeee4ce), face.getTopLeft(),
-                                           juce::Colour(0xffd6c6a6), face.getBottomLeft(), false));
-    g.fillRoundedRectangle(face, 5.0f);
+    g.setColour(juce::Colour(0xff101416));
+    g.fillRoundedRectangle(face, 6.0f);
+    const auto window = face.reduced(3.0f);
+    const auto lightSource = face.getBottomLeft().translated(face.getWidth() * 0.5f, 35.0f);
+    juce::ColourGradient light(juce::Colour(0xffe6d5ae), lightSource,
+                               juce::Colour(0xffb8ac94), face.getTopLeft(), true);
+    light.addColour(0.62, juce::Colour(0xffd2c5a9));
+    g.setGradientFill(light);
+    g.fillRoundedRectangle(window, 3.0f);
 
     const auto drawArc = [&](float from, float to, juce::Colour colour, float thickness)
     {
@@ -45,44 +53,64 @@ void drawDialFace(juce::Graphics& g, juce::Rectangle<int> bounds)
     drawArc(0.0f, 1.0f, ink, 1.4f);
     drawArc(1.0f, maxDeflection, red, 3.0f);
 
-    constexpr std::array majorTicks { -20, -10, -7, -5, -3, 0, 1, 2, 3 };
-    for (int vu = -20; vu <= 3; ++vu)
+    const auto drawLabel = [&](const juce::String& text, juce::Point<float> centre, float size)
     {
-        const bool major = std::find(majorTicks.begin(), majorTicks.end(), vu) != majorTicks.end();
-        if (!major && vu < -10 && vu % 2 != 0)
-            continue;
+        g.setFont(juce::FontOptions(size, juce::Font::bold));
+        g.drawText(text, juce::Rectangle<float>(38.0f, 20.0f).withCentre(centre),
+                   juce::Justification::centred);
+    };
 
-        const auto angle = dialAngle(juce::Decibels::decibelsToGain(static_cast<float>(vu)));
+    const auto drawTick = [&](float angle, float length)
+    {
         const auto inner = pivot.getPointOnCircumference(scaleRadius, angle);
-        const auto outer = pivot.getPointOnCircumference(scaleRadius + (major ? 9.0f : 5.0f), angle);
-        g.setColour(vu > 0 ? red : ink);
-        g.drawLine({ inner, outer }, major ? 1.8f : 1.0f);
-        if (major)
-        {
-            const auto centre = pivot.getPointOnCircumference(scaleRadius + 21.0f, angle);
-            g.setFont(juce::FontOptions(vu == 0 ? 18.0f : 15.0f, juce::Font::bold));
-            g.drawText((vu > 0 ? "+" : "") + juce::String(vu),
-                       juce::Rectangle<float>(38.0f, 19.0f).withCentre(centre),
-                       juce::Justification::centred);
-        }
-    }
+        const auto outer = pivot.getPointOnCircumference(scaleRadius + length, angle);
+        g.drawLine({ inner, outer }, 1.8f);
+    };
+
     g.setColour(ink);
-    g.setFont(juce::FontOptions(19.0f, juce::Font::bold));
-    g.drawText("VU", bounds.reduced(15, 10), juce::Justification::bottomLeft);
+    drawTick(dialAngle(0.0f), 9.0f); // Left stop at zero deflection.
+    for (int vu : { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 })
+    {
+        const auto angle = dialAngle(juce::Decibels::decibelsToGain(static_cast<float>(vu)));
+        g.setColour(vu > 0 ? red : ink);
+        drawTick(angle, 9.0f);
+        const auto centre = pivot.getPointOnCircumference(scaleRadius + 21.0f, angle);
+        drawLabel(juce::String(std::abs(vu)), centre, vu == 0 ? 18.0f : 15.0f);
+    }
+    const auto signGap = juce::degreesToRadians(4.0f);
+    g.setColour(ink);
+    for (int vu : { -6, -4 })
+        drawTick(dialAngle(juce::Decibels::decibelsToGain(static_cast<float>(vu))), 5.0f);
+    drawLabel(juce::String::fromUTF8("\xe2\x88\x92"),
+              pivot.getPointOnCircumference(scaleRadius, dialAngle(0.0f) - signGap), 19.0f);
+    g.setColour(red);
+    drawLabel("+", pivot.getPointOnCircumference(scaleRadius, dialAngle(maxDeflection) + signGap), 19.0f);
+
+    g.setColour(ink);
+    constexpr float dotDiameter = 3.5f;
+    for (int percent = 0; percent <= 100; percent += 10)
+    {
+        const auto angle = dialAngle(static_cast<float>(percent) / 100.0f);
+        const auto dot = pivot.getPointOnCircumference(scaleRadius - 5.0f, angle);
+        g.fillEllipse(juce::Rectangle<float>(dotDiameter, dotDiameter).withCentre(dot));
+        if (percent == 20 || percent == 40 || percent == 80 || percent == 100)
+            drawLabel(juce::String(percent), pivot.getPointOnCircumference(scaleRadius - 17.0f, angle), 12.5f);
+    }
+
+    drawLabel("VU", face.getCentre().translated(0.0f, 37.0f), 22.0f);
 }
 
 void drawNeedle(juce::Graphics& g, juce::Rectangle<int> bounds, float level)
 {
+    if (level < 0.0f)
+        return;
+
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(bounds.reduced(3));
     const auto pivot = pivotFor(bounds);
-    if (level >= 0.0f)
-    {
-        const auto angle = dialAngle(level);
-        const auto tip = pivot.getPointOnCircumference(scaleRadius + 5.0f, angle);
-        g.setColour(ink);
-        g.drawLine({ pivot, tip }, 2.0f);
-    }
+    const auto tip = pivot.getPointOnCircumference(scaleRadius + 5.0f, dialAngle(level));
     g.setColour(ink);
-    g.fillEllipse(juce::Rectangle<float>(12.0f, 12.0f).withCentre(pivot));
+    g.drawLine({ pivot, tip }, 1.7f);
 }
 
 juce::String formatReading(float deflection)
