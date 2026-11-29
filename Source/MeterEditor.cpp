@@ -10,7 +10,7 @@ constexpr float scaleRadius = 250.0f;
 constexpr float maxDeflection = 1.412537545f; // 10^(3/20) at the +3 VU stop.
 const juce::Colour ink(0xff2b302c), red(0xffa43a26);
 
-class HeadroomInputFilter final : public juce::TextEditor::InputFilter
+class NumericInputFilter final : public juce::TextEditor::InputFilter
 {
 public:
     juce::String filterNewText(juce::TextEditor& editor, const juce::String& input) override
@@ -24,7 +24,7 @@ public:
     }
 };
 
-int headroomFromText(const juce::String& text, int current, juce::Range<int> range)
+int integerFromText(const juce::String& text, int current, juce::Range<int> range)
 {
     if (!text.containsAnyOf("0123456789"))
         return current;
@@ -156,13 +156,13 @@ juce::String formatReading(float deflection)
 }
 }
 
-MeterEditor::HeadroomButton::HeadroomButton(int delta)
-    : juce::Button(delta > 0 ? "Increase headroom" : "Decrease headroom"), step(delta)
+MeterEditor::StepButton::StepButton(const juce::String& parameterName, int delta)
+    : juce::Button((delta > 0 ? "Increase " : "Decrease ") + parameterName.toLowerCase()), step(delta)
 {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
 
-void MeterEditor::HeadroomButton::paintButton(juce::Graphics& g, bool highlighted, bool down)
+void MeterEditor::StepButton::paintButton(juce::Graphics& g, bool, bool down)
 {
     constexpr float halfSide = 6.0f;
     const float halfHeight = halfSide * std::sqrt(3.0f) * 0.5f;
@@ -171,7 +171,7 @@ void MeterEditor::HeadroomButton::paintButton(juce::Graphics& g, bool highlighte
     juce::Path triangle;
     triangle.addTriangle(centre.x, centre.y - step * halfHeight,
                          centre.x - halfSide, base, centre.x + halfSide, base);
-    auto colour = highlighted ? juce::Colour(0xfff3dfad) : juce::Colour(0xffced4d1);
+    const auto colour = juce::Colour(0xffced4d1);
     g.setColour(colour.withAlpha(isEnabled() ? (down ? 0.7f : 1.0f) : 0.3f));
     g.fillPath(triangle);
 }
@@ -188,8 +188,10 @@ void MeterEditor::ClipButton::paintButton(juce::Graphics& g, bool, bool down)
 }
 
 MeterEditor::MeterEditor(juce::AudioProcessor& processor, const MeterReadings& source,
-                         std::array<ClipLatch, 2>& clipStates, juce::AudioParameterInt& calibration)
-    : AudioProcessorEditor(processor), readings(source), clips(clipStates), headroom(calibration)
+                         std::array<ClipLatch, 2>& clipStates, juce::AudioParameterInt& calibration,
+                         juce::AudioParameterInt& delay)
+    : AudioProcessorEditor(processor), readings(source), clips(clipStates), headroom(calibration),
+      headroomControl(calibration, {}), delayControl(delay, "ms")
 {
     for (auto& value : values)
     {
@@ -213,63 +215,89 @@ MeterEditor::MeterEditor(juce::AudioProcessor& processor, const MeterReadings& s
         };
         addAndMakeVisible(button);
     }
-    headroomValue.setTitle("Headroom in dB");
-    headroomValue.setEditable(false, true, false);
-    headroomValue.setJustificationType(juce::Justification::centred);
-    headroomValue.setFont(juce::FontOptions(17.0f, juce::Font::bold));
-    headroomValue.setColour(juce::Label::backgroundColourId, juce::Colour(0xff101416));
-    headroomValue.setColour(juce::Label::textColourId, juce::Colour(0xfff3dfad));
-    headroomValue.onEditorShow = [this]
-    {
-        auto* editor = headroomValue.getCurrentTextEditor();
-        editor->setJustification(juce::Justification::centred);
-        editor->setInputFilter(new HeadroomInputFilter(), true);
-    };
-    headroomValue.onTextChange = [this]
-    {
-        setHeadroom(headroomFromText(headroomValue.getText(), headroom.get(), headroom.getRange()));
-    };
-    addAndMakeVisible(headroomValue);
-    referenceLabel.setJustificationType(juce::Justification::centredRight);
-    referenceLabel.setColour(juce::Label::textColourId, juce::Colour(0xffced4d1));
-    addAndMakeVisible(referenceLabel);
-    for (auto* button : { &increase, &decrease })
-    {
-        button->onClick = [this, button] { setHeadroom(headroom.get() + button->step); };
-        addAndMakeVisible(button);
-    }
+    addAndMakeVisible(headroomControl);
+    addAndMakeVisible(delayControl);
     setSize(2 * channelWidth + 16, 264);
     timerCallback();
     startTimerHz(30);
 }
 
-void MeterEditor::setHeadroom(int value)
+MeterEditor::IntegerControl::IntegerControl(juce::AudioParameterInt& param, const juce::String& unit)
+    : parameter(param), suffix(unit), increase(param.getName(32), 1), decrease(param.getName(32), -1)
 {
-    value = headroom.getRange().clipValue(value);
-    if (value != headroom.get())
+    field.setTitle(param.getName(32) + " in " + param.getLabel());
+    field.setEditable(false, true, false);
+    field.setJustificationType(juce::Justification::centred);
+    field.setFont(juce::FontOptions(17.0f, juce::Font::bold));
+    field.setColour(juce::Label::backgroundColourId, juce::Colour(0xff101416));
+    field.setColour(juce::Label::textColourId, juce::Colour(0xfff3dfad));
+    field.onEditorShow = [this]
     {
-        headroom.beginChangeGesture();
-        headroom = value;
-        headroom.endChangeGesture();
+        auto* editor = field.getCurrentTextEditor();
+        editor->setJustification(juce::Justification::centred);
+        editor->setInputFilter(new NumericInputFilter(), true);
+    };
+    field.onTextChange = [this] { commit(integerFromText(field.getText(), parameter.get(), parameter.getRange())); };
+    addAndMakeVisible(field);
+    for (auto* button : { &increase, &decrease })
+    {
+        button->onClick = [this, button] { commit(parameter.get() + button->step); };
+        addAndMakeVisible(button);
     }
-    timerCallback();
+    refresh();
+}
+
+void MeterEditor::IntegerControl::commit(int value)
+{
+    value = parameter.getRange().clipValue(value);
+    if (value != parameter.get())
+    {
+        parameter.beginChangeGesture();
+        parameter = value;
+        parameter.endChangeGesture();
+    }
+    refresh();
+}
+
+void MeterEditor::IntegerControl::refresh()
+{
+    const int value = parameter.get();
+    if (!field.isBeingEdited())
+        field.setText(juce::String(value), juce::dontSendNotification);
+    increase.setEnabled(value < parameter.getRange().getEnd());
+    decrease.setEnabled(value > parameter.getRange().getStart());
+}
+
+void MeterEditor::IntegerControl::resized()
+{
+    auto row = getLocalBounds();
+    decrease.setBounds(row.removeFromRight(24));
+    increase.setBounds(row.removeFromRight(24));
+    row.removeFromRight(suffix.isEmpty() ? 4 : 28);
+    field.setBounds(row.removeFromRight(suffix.isEmpty() ? 40 : 58));
+}
+
+void MeterEditor::IntegerControl::paint(juce::Graphics& g)
+{
+    g.setColour(juce::Colour(0xffced4d1));
+    g.setFont(juce::FontOptions(15.0f, juce::Font::bold));
+    g.drawText(parameter.getName(32).toUpperCase(), 0, 0, field.getX(), getHeight(), juce::Justification::centredLeft);
+    g.setFont(15.0f);
+    g.drawText(suffix, field.getRight() + 3, 0, 24, getHeight(), juce::Justification::centredLeft);
 }
 
 void MeterEditor::timerCallback()
 {
-    const int db = headroom.get();
-    if (!headroomValue.isBeingEdited())
-        headroomValue.setText(juce::String(db), juce::dontSendNotification);
-    referenceLabel.setText("0 VU = -" + juce::String(db) + " dBFS (sine peak)", juce::dontSendNotification);
-    increase.setEnabled(db < headroom.getRange().getEnd());
-    decrease.setEnabled(db > headroom.getRange().getStart());
-    const float scale = juce::Decibels::decibelsToGain(static_cast<float>(db));
+    headroomControl.refresh();
+    delayControl.refresh();
+    const float scale = juce::Decibels::decibelsToGain(static_cast<float>(headroom.get()));
     for (size_t i = 0; i < values.size(); ++i)
     {
-        const auto level = readings[i].load(std::memory_order_relaxed) * scale;
-        if (level != displayedLevels[i])
+        const auto level = readings.current[i].load(std::memory_order_relaxed) * scale;
+        const auto needle = readings.needle[i].load(std::memory_order_relaxed) * scale;
+        if (needle != displayedLevels[i])
             repaint(dialBounds(static_cast<int>(i)));
-        displayedLevels[i] = level;
+        displayedLevels[i] = needle;
         values[i].setText(formatReading(level), juce::dontSendNotification);
         clipButtons[i].setEnabled(level >= 0.0f);
         clipButtons[i].setToggleState(level >= 0.0f && clips[i].isLit(), juce::dontSendNotification);
@@ -289,13 +317,8 @@ void MeterEditor::resized()
     background = juce::Image(juce::Image::RGB, getWidth(), getHeight(), false);
     juce::Graphics g(background);
     g.fillAll(juce::Colour(0xff1b2023));
-    g.setColour(juce::Colour(0xffced4d1));
-    g.setFont(juce::FontOptions(15.0f, juce::Font::bold));
-    g.drawText("HEADROOM", 14, 12, 86, 24, juce::Justification::centredLeft);
-    headroomValue.setBounds(101, 12, 40, 24);
-    increase.setBounds(145, 12, 24, 24);
-    decrease.setBounds(169, 12, 24, 24);
-    referenceLabel.setBounds(getWidth() - 265, 12, 253, 24);
+    headroomControl.setBounds(14, 12, 179, 24);
+    delayControl.setBounds(213, 12, 189, 24);
     for (size_t i = 0; i < values.size(); ++i)
     {
         const auto dial = dialBounds(static_cast<int>(i));

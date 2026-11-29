@@ -19,6 +19,9 @@ public:
         addParameter(headroom = new juce::AudioParameterInt(
             juce::ParameterID { "headroom", 1 }, "Headroom", 4, 26, defaultHeadroom,
             juce::AudioParameterIntAttributes().withLabel("dB")));
+        addParameter(delay = new juce::AudioParameterInt(
+            juce::ParameterID { "delay", 1 }, "Delay", 0, VuDetector::maxDelayMs, 0,
+            juce::AudioParameterIntAttributes().withLabel("ms")));
     }
 
     bool isBusesLayoutSupported(const BusesLayout& layout) const override
@@ -32,9 +35,12 @@ public:
     {
         for (auto& detector : detectors)
             detector.prepare(sampleRate);
-        readings[0].store(0.0f, std::memory_order_relaxed);
-        readings[1].store(getTotalNumInputChannels() == 1 ? -1.0f : 0.0f,
-                          std::memory_order_relaxed);
+        for (size_t ch = 0; ch < detectors.size(); ++ch)
+        {
+            const float initial = static_cast<int>(ch) < getTotalNumInputChannels() ? 0.0f : -1.0f;
+            readings.current[ch].store(initial, std::memory_order_relaxed);
+            readings.needle[ch].store(initial, std::memory_order_relaxed);
+        }
         if (getTotalNumInputChannels() == 1)
             clips[1].clear();
     }
@@ -43,12 +49,15 @@ public:
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
         juce::ScopedNoDenormals noDenormals;
+        const int delayMs = delay->get();
         for (int ch = 0; ch < getTotalNumInputChannels(); ++ch)
         {
             const auto* samples = buffer.getReadPointer(ch);
             clips[ch].process(samples, buffer.getNumSamples());
             const auto level = detectors[ch].process(samples, buffer.getNumSamples());
-            readings[ch].store(level, std::memory_order_relaxed);
+            readings.current[ch].store(level, std::memory_order_relaxed);
+            readings.needle[ch].store(delayMs == 0 ? level : detectors[ch].levelAtDelay(delayMs),
+                                      std::memory_order_relaxed);
         }
     }
 
@@ -58,7 +67,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings, clips, *headroom); }
+    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings, clips, *headroom, *delay); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -69,21 +78,29 @@ public:
     {
         juce::XmlElement state("VUMeter");
         state.setAttribute("headroom", headroom->get());
+        state.setAttribute("delay", delay->get());
         copyXmlToBinary(state, data);
     }
     void setStateInformation(const void* data, int size) override
     {
         if (size == 0) // Versions with fixed calibration saved no state.
+        {
             *headroom = defaultHeadroom;
+            *delay = 0;
+        }
         else if (auto state = getXmlFromBinary(data, size); state && state->hasTagName("VUMeter"))
+        {
             *headroom = state->getIntAttribute("headroom", defaultHeadroom);
+            *delay = state->getIntAttribute("delay", 0);
+        }
     }
 
 private:
     juce::AudioParameterInt* headroom = nullptr; // Owned by AudioProcessor.
+    juce::AudioParameterInt* delay = nullptr;
     std::array<VuDetector, 2> detectors;
     std::array<ClipLatch, 2> clips;
-    MeterReadings readings {{ 0.0f, 0.0f }};
+    MeterReadings readings;
 };
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
