@@ -144,16 +144,6 @@ void drawNeedle(juce::Graphics& g, juce::Rectangle<int> bounds, float level)
     g.drawLine({ pivot, tip }, 1.7f);
 }
 
-juce::String formatReading(float deflection)
-{
-    if (deflection < 0.0f) // Inactive channel in a mono layout.
-        return juce::String::fromUTF8("\xe2\x80\x94");
-    if (deflection < 0.0001f) // Display floor: -80 VU.
-        return juce::String::fromUTF8("\xe2\x88\x92\xe2\x88\x9e");
-
-    const auto tenths = juce::roundToInt(200.0 * std::log10(deflection));
-    return (tenths > 0 ? "+" : "") + juce::String(tenths / 10.0, 1);
-}
 }
 
 MeterEditor::StepButton::StepButton(const juce::String& parameterName, int delta)
@@ -189,19 +179,13 @@ void MeterEditor::ClipButton::paintButton(juce::Graphics& g, bool, bool down)
 
 MeterEditor::MeterEditor(juce::AudioProcessor& processor, const MeterReadings& source,
                          std::array<ClipLatch, 2>& clipStates, juce::AudioParameterInt& calibration,
-                         juce::AudioParameterInt& delay)
+                         juce::AudioParameterInt& delay, std::atomic<int>& width)
     : AudioProcessorEditor(processor), readings(source), clips(clipStates), headroom(calibration),
-      headroomControl(calibration, {}), delayControl(delay, "ms")
+      storedWidth(width), headroomControl(calibration, {}), delayControl(delay, "ms"), grip(this, getConstrainer())
 {
-    for (auto& value : values)
-    {
-        value.setFont(juce::FontOptions(32.0f));
-        value.setJustificationType(juce::Justification::centred);
-        value.setColour(juce::Label::textColourId, juce::Colour(0xfff3dfad));
-        addAndMakeVisible(value);
-    }
-    values[0].setTitle("Left VU");
-    values[1].setTitle("Right VU");
+    const int initialWidth = storedWidth.load();
+    addAndMakeVisible(controls);
+    controls.setSize(baseWidth, baseHeight);
     for (size_t i = 0; i < clipButtons.size(); ++i)
     {
         auto& button = clipButtons[i];
@@ -213,11 +197,17 @@ MeterEditor::MeterEditor(juce::AudioProcessor& processor, const MeterReadings& s
             clips[i].clear();
             clipButtons[i].setToggleState(false, juce::dontSendNotification);
         };
-        addAndMakeVisible(button);
+        controls.addAndMakeVisible(button);
     }
-    addAndMakeVisible(headroomControl);
-    addAndMakeVisible(delayControl);
-    setSize(2 * channelWidth + 16, 264);
+    controls.addAndMakeVisible(headroomControl);
+    controls.addAndMakeVisible(delayControl);
+    addAndMakeVisible(grip);
+    getConstrainer()->setFixedAspectRatio(double(baseWidth) / baseHeight);
+    setResizable(true, false);
+    // Let the aspect constraint round the height from the limiting width.
+    setResizeLimits(minWidth, minWidth * baseHeight / baseWidth,
+                    maxWidth, juce::roundToInt(double(maxWidth) * baseHeight / baseWidth));
+    setSize(initialWidth, juce::roundToInt(double(initialWidth) * baseHeight / baseWidth));
     timerCallback();
     startTimerHz(30);
 }
@@ -288,46 +278,67 @@ void MeterEditor::IntegerControl::paint(juce::Graphics& g)
 
 void MeterEditor::timerCallback()
 {
+    const int width = storedWidth.load();
+    if (width != getWidth())
+        setSize(width, juce::roundToInt(double(width) * baseHeight / baseWidth));
     headroomControl.refresh();
     delayControl.refresh();
     const float scale = juce::Decibels::decibelsToGain(static_cast<float>(headroom.get()));
-    for (size_t i = 0; i < values.size(); ++i)
+    for (size_t i = 0; i < displayedLevels.size(); ++i)
     {
-        const auto level = readings.current[i].load(std::memory_order_relaxed) * scale;
-        const auto needle = readings.needle[i].load(std::memory_order_relaxed) * scale;
+        const auto needle = readings[i].load(std::memory_order_relaxed) * scale;
         if (needle != displayedLevels[i])
-            repaint(dialBounds(static_cast<int>(i)));
+            repaint(getLocalArea(&controls, dialBounds(static_cast<int>(i))).expanded(1));
         displayedLevels[i] = needle;
-        values[i].setText(formatReading(level), juce::dontSendNotification);
-        clipButtons[i].setEnabled(level >= 0.0f);
-        clipButtons[i].setToggleState(level >= 0.0f && clips[i].isLit(), juce::dontSendNotification);
+        clipButtons[i].setAlpha(needle < 0.0f ? 0.45f : 1.0f);
+        clipButtons[i].setEnabled(needle >= 0.0f);
+        clipButtons[i].setToggleState(needle >= 0.0f && clips[i].isLit(), juce::dontSendNotification);
     }
 }
 
 void MeterEditor::paint(juce::Graphics& g)
 {
     g.drawImageAt(background, 0, 0);
+    g.addTransform(juce::AffineTransform::scale(displayScale));
     for (size_t i = 0; i < displayedLevels.size(); ++i)
-        drawNeedle(g, dialBounds(static_cast<int>(i)), displayedLevels[i]);
+    {
+        const auto bounds = dialBounds(static_cast<int>(i));
+        if (displayedLevels[i] < 0.0f)
+        {
+            g.setColour(juce::Colours::black.withAlpha(0.48f));
+            g.fillRoundedRectangle(bounds.toFloat(), 6.0f);
+        }
+        else
+            drawNeedle(g, bounds, displayedLevels[i]);
+    }
 }
 
 void MeterEditor::resized()
 {
-    // The face and scale are static. Only the needles and readouts move at 30 Hz.
+    storedWidth.store(getWidth());
+    displayScale = std::min(float(getWidth()) / baseWidth, float(getHeight()) / baseHeight);
+    const auto transform = juce::AffineTransform::scale(displayScale);
+    controls.setTransform(transform);
+    const int gripSize = juce::roundToInt(18 * displayScale);
+    grip.setBounds(getWidth() - gripSize, getHeight() - gripSize, gripSize, gripSize);
     background = juce::Image(juce::Image::RGB, getWidth(), getHeight(), false);
     juce::Graphics g(background);
     g.fillAll(juce::Colour(0xff1b2023));
+    g.addTransform(transform);
     headroomControl.setBounds(14, 12, 179, 24);
     delayControl.setBounds(213, 12, 189, 24);
-    for (size_t i = 0; i < values.size(); ++i)
+    for (size_t i = 0; i < displayedLevels.size(); ++i)
     {
         const auto dial = dialBounds(static_cast<int>(i));
         drawDialFace(g, dial);
         clipButtons[i].setBounds(dial.getRight() - 32, dial.getY() + 5, 26, 26);
-        const auto row = dial.withY(dial.getBottom() + 2).withHeight(43);
-        values[i].setBounds(row.withTrimmedLeft(60).withTrimmedRight(60));
-        g.setColour(juce::Colour(0xffd1d6d5));
-        g.setFont(juce::FontOptions(19.0f, juce::Font::bold));
-        g.drawText(i == 0 ? "L" : "R", row.reduced(15, 0), juce::Justification::centredLeft);
     }
+}
+
+void MeterEditor::ResizeGrip::paint(juce::Graphics& g)
+{
+    const float size = float(getWidth());
+    g.setColour(juce::Colour(0xff83898a));
+    for (float length : { 0.32f, 0.56f, 0.8f })
+        g.drawLine(size * (1.0f - length), size * 0.9f, size * 0.9f, size * (1.0f - length), size / 16.0f);
 }

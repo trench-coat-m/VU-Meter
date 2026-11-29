@@ -6,22 +6,27 @@
 #include <array>
 #include <atomic>
 
-struct MeterReadings
-{
-    std::array<std::atomic<float>, 2> current {{ 0.0f, 0.0f }};
-    std::array<std::atomic<float>, 2> needle {{ 0.0f, 0.0f }};
-};
+using MeterReadings = std::array<std::atomic<float>, 2>;
 
 class MeterEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
+    static constexpr int baseWidth = 700, baseHeight = 224, minWidth = 380, defaultWidth = baseWidth, maxWidth = 1050;
+
     MeterEditor(juce::AudioProcessor& processor, const MeterReadings& readings,
                 std::array<ClipLatch, 2>& clips, juce::AudioParameterInt& headroom,
-                juce::AudioParameterInt& delay);
+                juce::AudioParameterInt& delay, std::atomic<int>& storedWidth);
     void paint(juce::Graphics&) override;
     void resized() override;
 
 private:
+    class ResizeGrip final : public juce::ResizableCornerComponent
+    {
+    public:
+        using ResizableCornerComponent::ResizableCornerComponent;
+        void paint(juce::Graphics&) override;
+    };
+
     class ClipButton final : public juce::Button
     {
     public:
@@ -58,8 +63,11 @@ private:
     const MeterReadings& readings;
     std::array<ClipLatch, 2>& clips;
     juce::AudioParameterInt& headroom;
+    std::atomic<int>& storedWidth;
+    juce::Component controls;
     IntegerControl headroomControl, delayControl;
-    std::array<juce::Label, 2> values;
+    ResizeGrip grip;
+    float displayScale = 1.0f;
     std::array<ClipButton, 2> clipButtons;
     std::array<float, 2> displayedLevels {};
     juce::Image background;

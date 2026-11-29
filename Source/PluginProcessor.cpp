@@ -38,8 +38,7 @@ public:
         for (size_t ch = 0; ch < detectors.size(); ++ch)
         {
             const float initial = static_cast<int>(ch) < getTotalNumInputChannels() ? 0.0f : -1.0f;
-            readings.current[ch].store(initial, std::memory_order_relaxed);
-            readings.needle[ch].store(initial, std::memory_order_relaxed);
+            readings[ch].store(initial, std::memory_order_relaxed);
         }
         if (getTotalNumInputChannels() == 1)
             clips[1].clear();
@@ -55,8 +54,7 @@ public:
             const auto* samples = buffer.getReadPointer(ch);
             clips[ch].process(samples, buffer.getNumSamples());
             const auto level = detectors[ch].process(samples, buffer.getNumSamples());
-            readings.current[ch].store(level, std::memory_order_relaxed);
-            readings.needle[ch].store(delayMs == 0 ? level : detectors[ch].levelAtDelay(delayMs),
+            readings[ch].store(delayMs == 0 ? level : detectors[ch].levelAtDelay(delayMs),
                                       std::memory_order_relaxed);
         }
     }
@@ -67,7 +65,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings, clips, *headroom, *delay); }
+    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings, clips, *headroom, *delay, editorWidth); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -79,6 +77,7 @@ public:
         juce::XmlElement state("VUMeter");
         state.setAttribute("headroom", headroom->get());
         state.setAttribute("delay", delay->get());
+        state.setAttribute("editorWidth", editorWidth.load());
         copyXmlToBinary(state, data);
     }
     void setStateInformation(const void* data, int size) override
@@ -87,11 +86,14 @@ public:
         {
             *headroom = defaultHeadroom;
             *delay = 0;
+            editorWidth.store(MeterEditor::defaultWidth);
         }
         else if (auto state = getXmlFromBinary(data, size); state && state->hasTagName("VUMeter"))
         {
             *headroom = state->getIntAttribute("headroom", defaultHeadroom);
             *delay = state->getIntAttribute("delay", 0);
+            editorWidth.store(juce::jlimit(MeterEditor::minWidth, MeterEditor::maxWidth,
+                                           state->getIntAttribute("editorWidth", MeterEditor::defaultWidth)));
         }
     }
 
@@ -100,7 +102,8 @@ private:
     juce::AudioParameterInt* delay = nullptr;
     std::array<VuDetector, 2> detectors;
     std::array<ClipLatch, 2> clips;
-    MeterReadings readings;
+    MeterReadings readings {{ 0.0f, 0.0f }};
+    std::atomic<int> editorWidth { MeterEditor::defaultWidth };
 };
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
