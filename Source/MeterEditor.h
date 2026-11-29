@@ -12,7 +12,7 @@ class MeterEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     MeterEditor(juce::AudioProcessor& processor, const MeterReadings& readings,
-                std::array<ClipLatch, 2>& clips);
+                std::array<ClipLatch, 2>& clips, juce::AudioParameterInt& headroom);
     void paint(juce::Graphics&) override;
     void resized() override;
 
@@ -24,10 +24,22 @@ private:
         void paintButton(juce::Graphics&, bool highlighted, bool down) override;
     };
 
+    class HeadroomButton final : public juce::Button
+    {
+    public:
+        explicit HeadroomButton(int step);
+        void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+        const int step;
+    };
+
+    void setHeadroom(int value);
     void timerCallback() override;
 
     const MeterReadings& readings;
     std::array<ClipLatch, 2>& clips;
+    juce::AudioParameterInt& headroom;
+    juce::Label headroomValue, referenceLabel;
+    HeadroomButton increase { 1 }, decrease { -1 };
     std::array<juce::Label, 2> values;
     std::array<ClipButton, 2> clipButtons;
     std::array<float, 2> displayedLevels {};

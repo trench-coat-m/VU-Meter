@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-// One channel. The output is linear deflection, with 1.0 corresponding to 0 VU.
+// One channel. Returns the equivalent sine peak in linear full-scale units.
 class VuDetector
 {
 public:
@@ -34,9 +34,8 @@ public:
         }
 
         // Mean of a full-wave rectified sine is peak * 2/pi.
-        constexpr double referencePeak = 0.12589254117941673; // 10^(-18/20)
         constexpr double meanToPeak = 1.5707963267948966;     // pi/2
-        return static_cast<float>(std::max(0.0, deflection) * (meanToPeak / referencePeak));
+        return static_cast<float>(std::max(0.0, deflection) * meanToPeak);
     }
 
 private:

@@ -3,13 +3,23 @@
 #include "MeterEditor.h"
 #include "VuDetector.h"
 
+namespace
+{
+constexpr int defaultHeadroom = 18;
+}
+
 class VUMeterProcessor final : public juce::AudioProcessor
 {
 public:
     VUMeterProcessor()
         : AudioProcessor(BusesProperties()
               .withInput("Input", juce::AudioChannelSet::stereo(), true)
-              .withOutput("Output", juce::AudioChannelSet::stereo(), true)) {}
+              .withOutput("Output", juce::AudioChannelSet::stereo(), true))
+    {
+        addParameter(headroom = new juce::AudioParameterInt(
+            juce::ParameterID { "headroom", 1 }, "Headroom", 4, 26, defaultHeadroom,
+            juce::AudioParameterIntAttributes().withLabel("dB")));
+    }
 
     bool isBusesLayoutSupported(const BusesLayout& layout) const override
     {
@@ -48,17 +58,29 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings, clips); }
+    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings, clips, *headroom); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
     const juce::String getProgramName(int) override { return {}; }
     void changeProgramName(int, const juce::String&) override {}
-    void getStateInformation(juce::MemoryBlock&) override {}
-    void setStateInformation(const void*, int) override {}
+    void getStateInformation(juce::MemoryBlock& data) override
+    {
+        juce::XmlElement state("VUMeter");
+        state.setAttribute("headroom", headroom->get());
+        copyXmlToBinary(state, data);
+    }
+    void setStateInformation(const void* data, int size) override
+    {
+        if (size == 0) // Versions with fixed calibration saved no state.
+            *headroom = defaultHeadroom;
+        else if (auto state = getXmlFromBinary(data, size); state && state->hasTagName("VUMeter"))
+            *headroom = state->getIntAttribute("headroom", defaultHeadroom);
+    }
 
 private:
+    juce::AudioParameterInt* headroom = nullptr; // Owned by AudioProcessor.
     std::array<VuDetector, 2> detectors;
     std::array<ClipLatch, 2> clips;
     MeterReadings readings {{ 0.0f, 0.0f }};

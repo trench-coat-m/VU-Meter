@@ -48,11 +48,11 @@ bool checkCalibration(int sampleRate, double frequency, double peakDbfs)
     VuDetector detector;
     detector.prepare(sampleRate);
     const float level = detector.process(tone.data(), sampleRate);
-    const double vu = 20.0 * std::log10(level);
-    if (!(std::abs(vu - (peakDbfs + 18.0)) < 0.05))
+    const double measuredDbfs = 20.0 * std::log10(level);
+    if (!(std::abs(measuredDbfs - peakDbfs) < 0.05))
     {
         std::cerr << "Calibration: " << frequency << " Hz, " << peakDbfs << " dBFS, "
-                  << sampleRate << " Hz sample rate gave " << vu << " VU\n";
+                  << sampleRate << " Hz sample rate gave " << measuredDbfs << " dBFS\n";
         return false;
     }
     detector.prepare(sampleRate);
