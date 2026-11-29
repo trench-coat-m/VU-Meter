@@ -26,6 +26,16 @@ cmake --build build --config Release --target VUMeter_VST3
 
 生成物は `build/VUMeter_artefacts/Release/VST3/VU Meter.vst3` です。インストール時はこのフォルダ全体をコピーしてください。
 
+### Windows 用インストーラーの作成
+
+上記の Release ビルド後、リポジトリのルートで Inno Setup 6.3 以降のコンパイラーを実行します。Inno Setup の IDE で `installer/VUMeter.iss` を開き、コンパイルしても同じ結果になります。
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer/VUMeter.iss
+```
+
+EXE は `build/installer/` に生成されます。ファイル名のバージョンはビルド済み VST3 から取得します。DAW を終了してから EXE を実行してください。管理者権限で標準の VST3 フォルダに配置し、同じ場所に手動コピーした旧版も更新します。実行には Microsoft Visual C++ v14 再頒布可能パッケージ（x64）が必要です。アンインストールは Windows の「インストールされているアプリ」で「VU Meter」を選びます。
+
 ## 動作確認
 
 検出器の校正・時間応答とクリップ表示のしきい値・保持・解除は次のコマンドでテストできます。
