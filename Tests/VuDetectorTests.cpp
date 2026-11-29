@@ -1,10 +1,37 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "VuDetector.h"
+#include "ClipLatch.h"
+#include <array>
 #include <iostream>
 #include <vector>
 
 namespace
 {
+bool checkClipLatch()
+{
+    const auto threshold = static_cast<float>(std::pow(10.0, -0.009 / 20.0));
+    const float below = std::nextafter(threshold, 0.0f);
+    const float above = std::nextafter(threshold, 1.0f);
+    const std::array<float, 8> silence {};
+    ClipLatch clip;
+    for (float sign : { -1.0f, 1.0f })
+    {
+        for (float amplitude : { below, threshold, above })
+        {
+            auto samples = silence;
+            samples[3] = sign * amplitude;
+            clip.process(samples.data(), static_cast<int>(samples.size()));
+            clip.process(silence.data(), static_cast<int>(silence.size()));
+            if (clip.isLit() != (amplitude >= threshold))
+                return false;
+            clip.clear();
+            if (clip.isLit())
+                return false;
+        }
+    }
+    return true;
+}
+
 std::vector<float> makeTone(int sampleRate, double frequency, double peakDbfs)
 {
     constexpr double twoPi = 6.283185307179586;
@@ -68,6 +95,11 @@ bool checkStepResponse(int sampleRate)
 
 int main()
 {
+    if (!checkClipLatch())
+    {
+        std::cerr << "Clip threshold, hold, or clear failed\n";
+        return 1;
+    }
     for (int sampleRate : { 44100, 48000, 96000 })
     {
         if (!checkStepResponse(sampleRate))

@@ -93,7 +93,7 @@ void drawDialFace(juce::Graphics& g, juce::Rectangle<int> bounds)
         const auto angle = dialAngle(static_cast<float>(percent) / 100.0f);
         const auto dot = pivot.getPointOnCircumference(scaleRadius - 5.0f, angle);
         g.fillEllipse(juce::Rectangle<float>(dotDiameter, dotDiameter).withCentre(dot));
-        if (percent == 20 || percent == 40 || percent == 80 || percent == 100)
+        if (percent > 0 && percent % 20 == 0)
             drawLabel(juce::String(percent), pivot.getPointOnCircumference(scaleRadius - 17.0f, angle), 12.5f);
     }
 
@@ -125,8 +125,20 @@ juce::String formatReading(float deflection)
 }
 }
 
-MeterEditor::MeterEditor(juce::AudioProcessor& processor, const MeterReadings& source)
-    : AudioProcessorEditor(processor), readings(source)
+void MeterEditor::ClipButton::paintButton(juce::Graphics& g, bool, bool down)
+{
+    const auto lens = juce::Rectangle<float>(12.0f, 12.0f).withCentre(getLocalBounds().toFloat().getCentre());
+    g.setColour(ink);
+    g.fillEllipse(lens.expanded(1.5f));
+    g.setColour(getToggleState() ? juce::Colour(0xffef392a) : juce::Colour(0xff594943));
+    g.fillEllipse(lens);
+    g.setColour(juce::Colours::white.withAlpha(down ? 0.12f : 0.3f));
+    g.fillEllipse(lens.getX() + 2.5f, lens.getY() + 2.0f, 3.5f, 2.5f);
+}
+
+MeterEditor::MeterEditor(juce::AudioProcessor& processor, const MeterReadings& source,
+                         std::array<ClipLatch, 2>& clipStates)
+    : AudioProcessorEditor(processor), readings(source), clips(clipStates)
 {
     for (auto& value : values)
     {
@@ -137,6 +149,19 @@ MeterEditor::MeterEditor(juce::AudioProcessor& processor, const MeterReadings& s
     }
     values[0].setTitle("Left VU");
     values[1].setTitle("Right VU");
+    for (size_t i = 0; i < clipButtons.size(); ++i)
+    {
+        auto& button = clipButtons[i];
+        button.setButtonText(i == 0 ? "Clear left clip" : "Clear right clip");
+        button.setTooltip(button.getButtonText());
+        button.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        button.onClick = [this, i]
+        {
+            clips[i].clear();
+            clipButtons[i].setToggleState(false, juce::dontSendNotification);
+        };
+        addAndMakeVisible(button);
+    }
     setSize(2 * channelWidth + 16, 264);
     timerCallback();
     startTimerHz(30);
@@ -151,6 +176,8 @@ void MeterEditor::timerCallback()
             repaint(dialBounds(static_cast<int>(i)));
         displayedLevels[i] = level;
         values[i].setText(formatReading(level), juce::dontSendNotification);
+        clipButtons[i].setEnabled(level >= 0.0f);
+        clipButtons[i].setToggleState(level >= 0.0f && clips[i].isLit(), juce::dontSendNotification);
     }
 }
 
@@ -171,6 +198,7 @@ void MeterEditor::resized()
     {
         const auto dial = dialBounds(static_cast<int>(i));
         drawDialFace(g, dial);
+        clipButtons[i].setBounds(dial.getRight() - 32, dial.getY() + 5, 26, 26);
         const auto row = dial.withY(dial.getBottom() + 2).withHeight(43);
         values[i].setBounds(row.withTrimmedLeft(60).withTrimmedRight(60));
         g.setColour(juce::Colour(0xffd1d6d5));

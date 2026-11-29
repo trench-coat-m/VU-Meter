@@ -25,6 +25,8 @@ public:
         readings[0].store(0.0f, std::memory_order_relaxed);
         readings[1].store(getTotalNumInputChannels() == 1 ? -1.0f : 0.0f,
                           std::memory_order_relaxed);
+        if (getTotalNumInputChannels() == 1)
+            clips[1].clear();
     }
     void releaseResources() override {}
     using AudioProcessor::processBlock;
@@ -33,7 +35,9 @@ public:
         juce::ScopedNoDenormals noDenormals;
         for (int ch = 0; ch < getTotalNumInputChannels(); ++ch)
         {
-            const auto level = detectors[ch].process(buffer.getReadPointer(ch), buffer.getNumSamples());
+            const auto* samples = buffer.getReadPointer(ch);
+            clips[ch].process(samples, buffer.getNumSamples());
+            const auto level = detectors[ch].process(samples, buffer.getNumSamples());
             readings[ch].store(level, std::memory_order_relaxed);
         }
     }
@@ -44,7 +48,7 @@ public:
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings); }
+    juce::AudioProcessorEditor* createEditor() override { return new MeterEditor(*this, readings, clips); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -56,6 +60,7 @@ public:
 
 private:
     std::array<VuDetector, 2> detectors;
+    std::array<ClipLatch, 2> clips;
     MeterReadings readings {{ 0.0f, 0.0f }};
 };
 
